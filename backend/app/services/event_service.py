@@ -4,7 +4,7 @@ No HTTP concerns here: domain exceptions are raised and the router maps
 them to status codes.
 """
 from datetime import datetime, time, timedelta, timezone
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 from app.models import Booking, Event
@@ -87,11 +87,21 @@ class EventService:
         return event
 
     def add_seats(self, event_id: int, seats: int) -> Event:
-        event = self._get(event_id)
-        event.seats_available += seats
+        """Add seats with one atomic UPDATE (seats = seats + n).
+
+        The database does the arithmetic, so concurrent changes (other
+        admins, bookings) are never overwritten by a stale in-memory value.
+        """
+        result = self.db.execute(
+            update(Event)
+            .where(Event.id == event_id)
+            .values(seats_available=Event.seats_available + seats)
+        )
+        if result.rowcount == 0:
+            self.db.rollback()
+            raise EventNotFound()
         self.db.commit()
-        self.db.refresh(event)
-        return event
+        return self._get(event_id)
 
     def search(self, criteria: EventSearchCriteria) -> list[Event]:
         """Upcoming events matching ALL given filters, soonest first.
