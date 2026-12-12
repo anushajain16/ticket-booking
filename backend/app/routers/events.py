@@ -41,11 +41,6 @@ def update_event(
     except EventCodeAlreadyExists:
         raise HTTPException(status.HTTP_409_CONFLICT, "An event with this code already exists")
 
-@router.post("/{event_id}/add-seats", response_model=EventOut)
-def add_seats(event_id: int, body: AddSeatsRequest, db: Session = Depends(get_db)):
-    try: return EventService(db).add_seats(event_id, body.seats)
-    except EventNotFound: raise HTTPException(404, "Event not found")
-
 @router.delete(
     "/{event_id}",
     status_code=status.HTTP_204_NO_CONTENT,
@@ -65,3 +60,8 @@ def delete_event(event_id: int, service: EventService = Depends(get_event_servic
 @router.get("/search", response_model=list[EventOut], dependencies=[Depends(get_current_user)])
 def search_events(criteria: Annotated[EventSearchCriteria, Query()], db: Session = Depends(get_db)):
     return EventService(db).search(criteria)
+
+@router.post("/{event_id}/add-seats", response_model=EventOut, dependencies=[Depends(require_admin)])
+def add_seats(event_id: int, body: AddSeatsRequest, db: Session = Depends(get_db)):
+    try: return EventService(db).add_seats(event_id, body.seats)
+    except EventNotFound: raise HTTPException(404, "Event not found")
