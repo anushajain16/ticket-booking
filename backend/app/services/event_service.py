@@ -6,13 +6,15 @@ them to status codes.
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.models import Event
+from app.models import Booking, Event
 from app.schemas.event import EventCreate
 from datetime import datetime, timezone
 
 class EventCodeAlreadyExists(Exception):
     """Raised when another event already uses the given code."""
 
+class EventHasBookings(Exception):
+    """Raised when deleting an event that already has bookings."""
 
 class EventService:
     def __init__(self, db: Session):
@@ -68,6 +70,17 @@ class EventService:
             .order_by(Event.starts_at)
             .all()
         )
+
+    def delete(self, event_id: int) -> None:
+        event = self._get(event_id)
+        has_bookings = (
+            self.db.query(Booking).filter(Booking.event_id == event_id).first() is not None
+        )
+        if has_bookings:
+            # Keep booking history intact instead of orphaning it
+            raise EventHasBookings(event_id)
+        self.db.delete(event)
+        self.db.commit()
 
 class EventNotFound(Exception):
     """Raised when no event exists with the given id."""

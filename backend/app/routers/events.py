@@ -1,11 +1,11 @@
 """Event endpoints. Thin HTTP layer; logic lives in EventService."""
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, status, Response
 from sqlalchemy.orm import Session
 
 from app.database import get_db
 from app.deps import require_admin, get_current_user
 from app.schemas.event import EventCreate, EventOut
-from app.services.event_service import EventCodeAlreadyExists, EventService , EventNotFound
+from app.services.event_service import EventCodeAlreadyExists, EventService , EventNotFound, EventHasBookings
 
 router = APIRouter()
 
@@ -38,3 +38,19 @@ def update_event(
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Event not found")
     except EventCodeAlreadyExists:
         raise HTTPException(status.HTTP_409_CONFLICT, "An event with this code already exists")
+
+@router.delete(
+    "/{event_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    dependencies=[Depends(require_admin)],
+)
+def delete_event(event_id: int, service: EventService = Depends(get_event_service)):
+    try:
+        service.delete(event_id)
+    except EventNotFound:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Event not found")
+    except EventHasBookings:
+        raise HTTPException(
+            status.HTTP_409_CONFLICT, "Event has bookings and cannot be deleted"
+        )
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
