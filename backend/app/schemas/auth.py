@@ -21,6 +21,19 @@ class RegisterRequest(BaseModel):
             raise ValueError("Password must be at most 72 bytes")
         return value
 
+class LoginRequest(BaseModel):
+    email: EmailStr
+    password: str
+
+    @field_validator("email")
+    @classmethod
+    def normalise_email(cls, value: str) -> str:
+        return value.lower()
+
+
+class TokenResponse(BaseModel):
+    access_token: str
+    token_type: str = "bearer"
 
 class UserOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
