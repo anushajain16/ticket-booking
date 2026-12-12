@@ -139,3 +139,29 @@ def test_search_rejects_date_from_after_date_to(client, auth_headers):
 
 def test_search_rejects_malformed_date(client, auth_headers):
     assert client.get(URL, params={"date_from": "next-friday"}, headers=auth_headers).status_code == 422
+
+def test_search_combines_filters_with_and_logic(client, auth_headers, admin_headers):
+    create_event(client, admin_headers, code="HIT", name="Rock Night", venue="City Arena",
+                 category="concert", ticket_price=40, starts_at=in_days(5))
+    create_event(client, admin_headers, code="WRONG-VENUE", name="Rock Night", venue="Expo Hall",
+                 category="concert", ticket_price=40, starts_at=in_days(5))
+    create_event(client, admin_headers, code="WRONG-PRICE", name="Rock Night", venue="City Arena",
+                 category="concert", ticket_price=400, starts_at=in_days(5))
+    create_event(client, admin_headers, code="WRONG-DATE", name="Rock Night", venue="City Arena",
+                 category="concert", ticket_price=40, starts_at=in_days(30))
+
+    response = client.get(URL, params={
+        "q": "rock", "venue": "arena", "category": "concert",
+        "min_price": 10, "max_price": 100,
+        "date_from": day(1), "date_to": day(10),
+    }, headers=auth_headers)
+
+    assert response.status_code == 200
+    assert codes(response) == ["HIT"]
+
+
+def test_search_response_has_the_same_shape_as_the_event_list(client, auth_headers, admin_headers):
+    create_event(client, admin_headers, code="X1")
+    item = client.get(URL, headers=auth_headers).json()[0]
+    assert set(item) == {"id", "code", "name", "venue", "category", "starts_at",
+                         "ticket_price", "seats_available"}
