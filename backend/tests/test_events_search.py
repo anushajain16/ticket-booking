@@ -93,3 +93,47 @@ def test_search_rejects_min_price_greater_than_max_price(client, auth_headers):
 
 def test_search_rejects_negative_price(client, auth_headers):
     assert client.get(URL, params={"min_price": -1}, headers=auth_headers).status_code == 422
+
+def day(n):
+    """Calendar date (UTC) n days from today, as YYYY-MM-DD."""
+    return (datetime.now(timezone.utc) + timedelta(days=n)).date().isoformat()
+
+
+def seed_date_events(client, admin_headers):
+    create_event(client, admin_headers, code="D3", starts_at=in_days(3))
+    create_event(client, admin_headers, code="D10", starts_at=in_days(10))
+    create_event(client, admin_headers, code="D20", starts_at=in_days(20))
+
+
+def test_search_by_date_from_is_inclusive(client, auth_headers, admin_headers):
+    seed_date_events(client, admin_headers)
+    response = client.get(URL, params={"date_from": day(10)}, headers=auth_headers)
+    assert codes(response) == ["D10", "D20"]
+
+
+def test_search_by_date_to_includes_the_whole_last_day(client, auth_headers, admin_headers):
+    seed_date_events(client, admin_headers)
+    response = client.get(URL, params={"date_to": day(10)}, headers=auth_headers)
+    assert codes(response) == ["D3", "D10"]
+
+
+def test_search_by_date_range(client, auth_headers, admin_headers):
+    seed_date_events(client, admin_headers)
+    response = client.get(URL, params={"date_from": day(5), "date_to": day(15)}, headers=auth_headers)
+    assert codes(response) == ["D10"]
+
+
+def test_search_date_range_never_returns_past_events(client, auth_headers, admin_headers):
+    create_event(client, admin_headers, code="PAST", starts_at=in_days(-3))
+    create_event(client, admin_headers, code="D3", starts_at=in_days(3))
+    response = client.get(URL, params={"date_from": day(-10)}, headers=auth_headers)
+    assert codes(response) == ["D3"]
+
+
+def test_search_rejects_date_from_after_date_to(client, auth_headers):
+    response = client.get(URL, params={"date_from": day(10), "date_to": day(5)}, headers=auth_headers)
+    assert response.status_code == 422
+
+
+def test_search_rejects_malformed_date(client, auth_headers):
+    assert client.get(URL, params={"date_from": "next-friday"}, headers=auth_headers).status_code == 422
