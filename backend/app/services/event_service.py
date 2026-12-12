@@ -9,6 +9,7 @@ from sqlalchemy import select
 from app.models import Booking, Event
 from app.schemas.event import EventCreate
 from datetime import datetime, timezone
+from decimal import Decimal
 
 class EventCodeAlreadyExists(Exception):
     """Raised when another event already uses the given code."""
@@ -46,7 +47,8 @@ class EventService:
         return event
 
     def search(self, q: str | None = None, venue: str | None = None,
-               category: str | None = None) -> list[Event]:
+               category: str | None = None, min_price: Decimal | None = None,
+               max_price: Decimal | None = None) -> list[Event]:
         now = datetime.now(timezone.utc)
         stmt = select(Event).where(Event.starts_at >= now)
         if q:
@@ -55,6 +57,10 @@ class EventService:
             stmt = stmt.where(Event.venue.ilike(f"%{_escape_like(venue)}%", escape="\\"))
         if category:
             stmt = stmt.where(Event.category == category.lower())
+        if min_price is not None:
+            stmt = stmt.where(Event.ticket_price >= min_price)
+        if max_price is not None:
+            stmt = stmt.where(Event.ticket_price <= max_price)
         return list(self.db.scalars(stmt.order_by(Event.starts_at)))
 
     def _get(self, event_id: int) -> Event:

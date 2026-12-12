@@ -1,11 +1,12 @@
 """Event endpoints. Thin HTTP layer; logic lives in EventService."""
-from fastapi import APIRouter, Depends, HTTPException, status, Response
+from fastapi import APIRouter, Depends, HTTPException, status, Response, Query
 from sqlalchemy.orm import Session
 
 from app.database import get_db
 from app.deps import require_admin, get_current_user
 from app.schemas.event import EventCreate, EventOut, Category
 from app.services.event_service import EventCodeAlreadyExists, EventService , EventNotFound, EventHasBookings
+from decimal import Decimal
 
 router = APIRouter()
 
@@ -60,7 +61,11 @@ def search_events(
     q: str | None = None,
     venue: str | None = None,
     category: Category | None = None,
+    min_price: Decimal | None = Query(None, ge=0),
+    max_price: Decimal | None = Query(None, ge=0),
     db: Session = Depends(get_db),
 ):
-    return EventService(db).search(q=q, venue=venue, category=category)
-
+    if min_price is not None and max_price is not None and min_price > max_price:
+        raise HTTPException(422, "min_price cannot be greater than max_price")
+    return EventService(db).search(q=q, venue=venue, category=category,
+                                   min_price=min_price, max_price=max_price)
