@@ -3,7 +3,9 @@ from datetime import datetime
 from decimal import Decimal
 
 from typing import Annotated, Literal
-from pydantic import BaseModel, BeforeValidator, Field, field_validator , ConfigDict
+from pydantic import BaseModel, BeforeValidator, Field, field_validator , ConfigDict, StrictInt
+
+MAX_SEATS_PER_REQUEST = 1_000_000
 
 # Category accepted case-insensitively ("Sports" -> "sports"), then validated.
 Category = Annotated[
@@ -46,5 +48,9 @@ class EventOut(BaseModel):
     seats_available: int
 
 class AddSeatsRequest(BaseModel):
-    """Body for POST /api/events/{id}/add-seats."""
-    seats: int
+    """Body for POST /api/events/{id}/add-seats.
+
+    StrictInt rejects "5", 5.0 and true instead of silently coercing them.
+    The upper bound is a sanity limit against typos (and integer overflow).
+    """
+    seats: StrictInt = Field(ge=1, le=MAX_SEATS_PER_REQUEST)
