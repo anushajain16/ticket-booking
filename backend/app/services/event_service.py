@@ -41,6 +41,10 @@ class EventService:
         self.db.refresh(event)
         return event
 
+    def search(self) -> list[Event]:
+        # Minimal for now: same as the upcoming list. Filters are added per cycle.
+        return self.list_upcoming()
+
     def _get(self, event_id: int) -> Event:
         event = self.db.get(Event, event_id)
         if event is None:

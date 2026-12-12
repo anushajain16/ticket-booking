@@ -54,3 +54,9 @@ def delete_event(event_id: int, service: EventService = Depends(get_event_servic
             status.HTTP_409_CONFLICT, "Event has bookings and cannot be deleted"
         )
     return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+# NOTE: must be registered before any "/{event_id}" route so "search"
+# is never interpreted as an event id.
+@router.get("/search", response_model=list[EventOut], dependencies=[Depends(get_current_user)])
+def search_events(db: Session = Depends(get_db)):
+    return EventService(db).search()
