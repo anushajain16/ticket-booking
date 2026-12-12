@@ -4,10 +4,10 @@ from sqlalchemy.orm import Session
 
 from app.database import get_db
 from app.deps import require_admin, get_current_user
-from app.schemas.event import EventCreate, EventOut, Category
 from app.services.event_service import EventCodeAlreadyExists, EventService , EventNotFound, EventHasBookings
-from decimal import Decimal
-from datetime import date, datetime
+from typing import Annotated
+from app.schemas.event import EventCreate, EventOut
+from app.schemas.event_search import EventSearchCriteria
 
 router = APIRouter()
 
@@ -58,20 +58,5 @@ def delete_event(event_id: int, service: EventService = Depends(get_event_servic
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 @router.get("/search", response_model=list[EventOut], dependencies=[Depends(get_current_user)])
-def search_events(
-    q: str | None = None,
-    venue: str | None = None,
-    category: Category | None = None,
-    min_price: Decimal | None = Query(None, ge=0),
-    max_price: Decimal | None = Query(None, ge=0),
-    date_from: date | None = None,
-    date_to: date | None = None,
-    db: Session = Depends(get_db),
-):
-    if min_price is not None and max_price is not None and min_price > max_price:
-        raise HTTPException(422, "min_price cannot be greater than max_price")
-    if date_from is not None and date_to is not None and date_from > date_to:
-        raise HTTPException(422, "date_from cannot be after date_to")
-    return EventService(db).search(q=q, venue=venue, category=category,
-                                   min_price=min_price, max_price=max_price,
-                                   date_from=date_from, date_to=date_to)
+def search_events(criteria: Annotated[EventSearchCriteria, Query()], db: Session = Depends(get_db)):
+    return EventService(db).search(criteria)

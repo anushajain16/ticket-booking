@@ -3,13 +3,13 @@
 No HTTP concerns here: domain exceptions are raised and the router maps
 them to status codes.
 """
+from datetime import datetime, time, timedelta, timezone
+from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
-from sqlalchemy import select
 from app.models import Booking, Event
 from app.schemas.event import EventCreate
-from datetime import date, datetime, time, timedelta, timezone
-from decimal import Decimal
+from app.schemas.event_search import EventSearchCriteria
 
 class EventCodeAlreadyExists(Exception):
     """Raised when another event already uses the given code."""
@@ -18,8 +18,48 @@ class EventHasBookings(Exception):
     """Raised when deleting an event that already has bookings."""
 
 def _escape_like(text: str) -> str:
-        """Escape LIKE wildcards so user input is matched literally."""
-        return text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+    """Escape LIKE wildcards so user input is matched literally."""
+    return text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+
+
+# --- Search filters --------------------------------------------------------
+# Each function turns one optional criterion into a SQL condition (or None
+# when the criterion is not set). To support a new filter, add a function
+# and list it in _SEARCH_FILTERS; EventService.search stays unchanged.
+
+def _name_filter(c: EventSearchCriteria):
+    if c.q:
+        return Event.name.ilike(f"%{_escape_like(c.q)}%", escape="\\")
+
+def _venue_filter(c: EventSearchCriteria):
+    if c.venue:
+        return Event.venue.ilike(f"%{_escape_like(c.venue)}%", escape="\\")
+
+def _category_filter(c: EventSearchCriteria):
+    if c.category:
+        return Event.category == c.category
+
+def _min_price_filter(c: EventSearchCriteria):
+    if c.min_price is not None:
+        return Event.ticket_price >= c.min_price
+
+def _max_price_filter(c: EventSearchCriteria):
+    if c.max_price is not None:
+        return Event.ticket_price <= c.max_price
+
+def _date_from_filter(c: EventSearchCriteria):
+    if c.date_from is not None:
+        return Event.starts_at >= datetime.combine(c.date_from, time.min, tzinfo=timezone.utc)
+
+def _date_to_filter(c: EventSearchCriteria):
+    if c.date_to is not None:
+        # Strictly before the next day, so the whole last day is included.
+        return Event.starts_at < datetime.combine(c.date_to + timedelta(days=1), time.min, tzinfo=timezone.utc)
+
+_SEARCH_FILTERS = (
+    _name_filter, _venue_filter, _category_filter,
+    _min_price_filter, _max_price_filter, _date_from_filter, _date_to_filter,
+)
 
 class EventService:
     def __init__(self, db: Session):
@@ -46,31 +86,19 @@ class EventService:
         self.db.refresh(event)
         return event
 
-    def search(self, q: str | None = None, venue: str | None = None,
-               category: str | None = None, min_price: Decimal | None = None,
-               max_price: Decimal | None = None, date_from: date | None = None,
-               date_to: date | None = None) -> list[Event]:
+    def search(self, criteria: EventSearchCriteria) -> list[Event]:
+        """Upcoming events matching ALL given filters, soonest first.
+
+        Past events are never returned (they cannot be booked); a date range
+        only narrows the upcoming events further.
+        """
         now = datetime.now(timezone.utc)
-        stmt = select(Event).where(Event.starts_at >= now)
-        if q:
-            stmt = stmt.where(Event.name.ilike(f"%{_escape_like(q)}%", escape="\\"))
-        if venue:
-            stmt = stmt.where(Event.venue.ilike(f"%{_escape_like(venue)}%", escape="\\"))
-        if category:
-            stmt = stmt.where(Event.category == category.lower())
-        if min_price is not None:
-            stmt = stmt.where(Event.ticket_price >= min_price)
-        if max_price is not None:
-            stmt = stmt.where(Event.ticket_price <= max_price)
-        if date_from is not None:
-            # Start of the first day, UTC.
-            start = datetime.combine(date_from, time.min, tzinfo=timezone.utc)
-            stmt = stmt.where(Event.starts_at >= start)
-        if date_to is not None:
-            # Strictly before the next day, so the whole last day is included.
-            end = datetime.combine(date_to + timedelta(days=1), time.min, tzinfo=timezone.utc)
-            stmt = stmt.where(Event.starts_at < end)
-        return list(self.db.scalars(stmt.order_by(Event.starts_at)))
+        conditions = [Event.starts_at >= now]
+        for build in _SEARCH_FILTERS:
+            condition = build(criteria)
+            if condition is not None:
+                conditions.append(condition)
+        return list(self.db.scalars(select(Event).where(*conditions).order_by(Event.starts_at)))
 
     def _get(self, event_id: int) -> Event:
         event = self.db.get(Event, event_id)
