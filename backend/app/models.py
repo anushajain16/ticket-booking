@@ -1,9 +1,9 @@
 """ORM models: User, Event, Booking."""
 from datetime import datetime, timezone
 
-from sqlalchemy import DateTime, ForeignKey, Integer, Numeric, String
+from sqlalchemy import ForeignKey, Integer, Numeric, String
 from sqlalchemy.orm import Mapped, mapped_column, relationship
-
+from app.db_types import UTCDateTime
 from app.database import Base
 
 
@@ -31,7 +31,7 @@ class Event(Base):
     name: Mapped[str] = mapped_column(String(200), index=True)
     venue: Mapped[str] = mapped_column(String(200))
     category: Mapped[str] = mapped_column(String(50), index=True)
-    starts_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+    starts_at: Mapped[datetime] = mapped_column(UTCDateTime, index=True)
     ticket_price: Mapped[float] = mapped_column(Numeric(10, 2))
     seats_available: Mapped[int] = mapped_column(Integer)
 
@@ -46,7 +46,7 @@ class Booking(Base):
     event_id: Mapped[int] = mapped_column(ForeignKey("events.id"), index=True)
     tickets: Mapped[int] = mapped_column(Integer)
     total_price: Mapped[float] = mapped_column(Numeric(10, 2))  # price at booking time * tickets
-    booked_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    booked_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
     status: Mapped[str] = mapped_column(String(10), default="confirmed")  # "confirmed" | "cancelled"
 
     user: Mapped[User] = relationship(back_populates="bookings")
