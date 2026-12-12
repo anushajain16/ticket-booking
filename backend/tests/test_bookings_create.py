@@ -89,3 +89,36 @@ def test_missing_tickets_field_is_rejected(client, auth_headers, admin_headers):
     event = create_event(client, admin_headers)
     response = client.post(book_url(event["id"]), json={}, headers=auth_headers)
     assert response.status_code == 422
+
+
+def test_cannot_book_more_tickets_than_seats_available(client, auth_headers, admin_headers, db_session):
+    event = create_event(client, admin_headers, seats_available=5)
+
+    response = client.post(book_url(event["id"]), json={"tickets": 6}, headers=auth_headers)
+
+    assert response.status_code == 409
+    assert response.json()["detail"] == "Not enough seats available: requested 6, only 5 left"
+    assert current_seats(client, auth_headers, event["id"]) == 5
+    assert booking_count(db_session) == 0
+
+
+def test_booking_all_remaining_seats_works_and_then_the_event_is_sold_out(client, auth_headers, admin_headers):
+    event = create_event(client, admin_headers, seats_available=5)
+
+    first = client.post(book_url(event["id"]), json={"tickets": 5}, headers=auth_headers)
+    second = client.post(book_url(event["id"]), json={"tickets": 1}, headers=auth_headers)
+
+    assert first.status_code == 201
+    assert current_seats(client, auth_headers, event["id"]) == 0
+    assert second.status_code == 409
+    assert second.json()["detail"] == "Not enough seats available: requested 1, only 0 left"
+
+
+def test_seats_never_go_negative_across_several_bookings(client, auth_headers, admin_headers):
+    event = create_event(client, admin_headers, seats_available=4)
+    statuses = [
+        client.post(book_url(event["id"]), json={"tickets": 3}, headers=auth_headers).status_code
+        for _ in range(3)
+    ]
+    assert statuses == [201, 409, 409]
+    assert current_seats(client, auth_headers, event["id"]) == 1
