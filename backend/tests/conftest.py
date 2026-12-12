@@ -36,3 +36,17 @@ def client(db_session):
     with TestClient(app) as c:
         yield c
     app.dependency_overrides.clear()
+
+@pytest.fixture()
+def admin_headers(db_session):
+    """Insert an admin directly (public registration can never create one)."""
+    from app.models import User
+    from app.security import create_access_token, hash_password
+
+    admin = User(
+        name="Admin", email="admin@example.com",
+        hashed_password=hash_password("admin-pass-123"), role="admin",
+    )
+    db_session.add(admin)
+    db_session.commit()
+    return {"Authorization": f"Bearer {create_access_token(admin.id, admin.role)}"}
