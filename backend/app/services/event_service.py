@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 
 from app.models import Event
 from app.schemas.event import EventCreate
-
+from datetime import datetime, timezone
 
 class EventCodeAlreadyExists(Exception):
     """Raised when another event already uses the given code."""
@@ -38,3 +38,13 @@ class EventService:
             # A concurrent request won the race; the unique constraint caught it
             self.db.rollback()
             raise EventCodeAlreadyExists()
+
+    def list_upcoming(self) -> list[Event]:
+        """Events that have not started yet, soonest first."""
+        now = datetime.now(timezone.utc)
+        return (
+            self.db.query(Event)
+            .filter(Event.starts_at > now)
+            .order_by(Event.starts_at)
+            .all()
+        )
