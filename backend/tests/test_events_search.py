@@ -9,8 +9,6 @@ def codes(response):
     return [e["code"] for e in response.json()]
 
 
-# --- Cycle 1: route, auth, upcoming-only ---------------------------------
-
 def test_search_requires_authentication(client):
     assert client.get(URL).status_code == 401
 
@@ -63,3 +61,35 @@ def test_search_treats_percent_as_a_literal_character(client, auth_headers, admi
 def test_search_rejects_unknown_category(client, auth_headers):
     response = client.get(URL, params={"category": "circus"}, headers=auth_headers)
     assert response.status_code == 422
+
+def seed_price_events(client, admin_headers):
+    create_event(client, admin_headers, code="CHEAP", ticket_price=10)
+    create_event(client, admin_headers, code="MID", ticket_price=50)
+    create_event(client, admin_headers, code="PRICEY", ticket_price=200)
+
+
+def test_search_by_min_price_is_inclusive(client, auth_headers, admin_headers):
+    seed_price_events(client, admin_headers)
+    response = client.get(URL, params={"min_price": 50}, headers=auth_headers)
+    assert sorted(codes(response)) == ["MID", "PRICEY"]
+
+
+def test_search_by_max_price_is_inclusive(client, auth_headers, admin_headers):
+    seed_price_events(client, admin_headers)
+    response = client.get(URL, params={"max_price": 50}, headers=auth_headers)
+    assert sorted(codes(response)) == ["CHEAP", "MID"]
+
+
+def test_search_by_price_range(client, auth_headers, admin_headers):
+    seed_price_events(client, admin_headers)
+    response = client.get(URL, params={"min_price": 20, "max_price": 100}, headers=auth_headers)
+    assert codes(response) == ["MID"]
+
+
+def test_search_rejects_min_price_greater_than_max_price(client, auth_headers):
+    response = client.get(URL, params={"min_price": 100, "max_price": 10}, headers=auth_headers)
+    assert response.status_code == 422
+
+
+def test_search_rejects_negative_price(client, auth_headers):
+    assert client.get(URL, params={"min_price": -1}, headers=auth_headers).status_code == 422
