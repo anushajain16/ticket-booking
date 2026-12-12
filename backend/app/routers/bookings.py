@@ -5,7 +5,7 @@ from app.database import get_db
 from app.deps import get_current_user
 from app.models import User
 from app.schemas.booking import BookingOut, BookRequest
-from app.services.booking_service import BookingService, InsufficientSeats
+from app.services.booking_service import BookingService, InsufficientSeats,EventAlreadyStarted
 from app.services.event_service import EventNotFound
 
 router = APIRouter(prefix="/api", tags=["bookings"])
@@ -22,5 +22,7 @@ def book_event(
         return BookingService(db).book(user, event_id, body.tickets)
     except EventNotFound:
         raise HTTPException(404, "Event not found")
+    except EventAlreadyStarted:
+        raise HTTPException(409, "Event has already started")
     except InsufficientSeats as exc:
         raise HTTPException(409, str(exc))
