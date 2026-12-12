@@ -51,3 +51,27 @@ def test_add_seats_rejects_missing_field(client, admin_headers):
     event = create_event(client, admin_headers)
     response = client.post(add_seats_url(event["id"]), json={}, headers=admin_headers)
     assert response.status_code == 422
+
+
+def test_regular_user_cannot_add_seats(client, auth_headers, admin_headers):
+    event = create_event(client, admin_headers, seats_available=100)
+
+    response = client.post(add_seats_url(event["id"]), json={"seats": 5}, headers=auth_headers)
+
+    assert response.status_code == 403
+    assert current_seats(client, admin_headers, event["id"]) == 100
+
+
+def test_anonymous_cannot_add_seats(client, admin_headers):
+    event = create_event(client, admin_headers, seats_available=100)
+
+    response = client.post(add_seats_url(event["id"]), json={"seats": 5})
+
+    assert response.status_code == 401
+    assert current_seats(client, admin_headers, event["id"]) == 100
+
+
+def test_authorization_is_checked_before_the_event_lookup(client, auth_headers):
+    # A regular user must get 403 even for an unknown event: no information leak.
+    response = client.post(add_seats_url(9999), json={"seats": 5}, headers=auth_headers)
+    assert response.status_code == 403
