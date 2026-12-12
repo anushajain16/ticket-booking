@@ -28,8 +28,28 @@ class EventService:
         self.db.refresh(event)
         return event
 
-    def _code_taken(self, code: str) -> bool:
-        return self.db.query(Event).filter(Event.code == code).first() is not None
+    def update(self, event_id: int, data: EventCreate) -> Event:
+        event = self._get(event_id)
+        if self._code_taken(data.code, exclude_id=event_id):
+            raise EventCodeAlreadyExists(data.code)
+
+        for field, value in data.model_dump().items():
+            setattr(event, field, value)
+        self._commit()
+        self.db.refresh(event)
+        return event
+
+    def _get(self, event_id: int) -> Event:
+        event = self.db.get(Event, event_id)
+        if event is None:
+            raise EventNotFound(event_id)
+        return event
+
+    def _code_taken(self, code: str, exclude_id: int | None = None) -> bool:
+        query = self.db.query(Event).filter(Event.code == code)
+        if exclude_id is not None:
+            query = query.filter(Event.id != exclude_id)
+        return query.first() is not None
 
     def _commit(self) -> None:
         try:
@@ -48,3 +68,6 @@ class EventService:
             .order_by(Event.starts_at)
             .all()
         )
+
+class EventNotFound(Exception):
+    """Raised when no event exists with the given id."""
