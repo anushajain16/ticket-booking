@@ -5,6 +5,8 @@ from sqlalchemy.orm import Session
 from app.database import get_db
 from app.schemas.auth import LoginRequest, RegisterRequest, TokenResponse, UserOut
 from app.services.auth_service import AuthService, EmailAlreadyRegistered, InvalidCredentials
+from app.deps import get_current_user 
+from app.models import User
 
 router = APIRouter()
 
@@ -25,3 +27,8 @@ def login(payload: LoginRequest, service: AuthService = Depends(get_auth_service
     except InvalidCredentials:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Invalid email or password")
     return TokenResponse(access_token=token)
+
+@router.get("/me", response_model=UserOut)
+def me(current_user: User = Depends(get_current_user)):
+    """Return the logged-in user. Handy for the frontend to restore a session."""
+    return current_user
