@@ -4,6 +4,13 @@ from sqlalchemy.orm import Session
 from app.models import Booking, Event, User
 from app.services.event_service import EventNotFound
 
+class InsufficientSeats(Exception):
+    """More tickets requested than seats left."""
+
+    def __init__(self, requested: int, available: int):
+        self.requested = requested
+        self.available = available
+        super().__init__(f"Not enough seats available: requested {requested}, only {available} left")
 
 class BookingService:
     def __init__(self, db: Session):
@@ -13,6 +20,8 @@ class BookingService:
         event = self.db.get(Event, event_id)
         if event is None:
             raise EventNotFound()
+        if tickets > event.seats_available:
+            raise InsufficientSeats(tickets, event.seats_available)
         event.seats_available -= tickets
         booking = Booking(
             user_id=user.id,
