@@ -2,7 +2,7 @@
 from datetime import datetime, timedelta, timezone
 
 from sqlalchemy import func, select
-
+import pytest
 from app.models import Booking
 from tests.helpers import create_event
 
@@ -70,3 +70,22 @@ def test_anonymous_cannot_book(client, admin_headers):
     response = client.post(book_url(event["id"]), json={"tickets": 1})
     assert response.status_code == 401
     assert current_seats(client, admin_headers, event["id"]) == 100
+
+
+@pytest.mark.parametrize("bad_tickets", [0, -1, 1.5, 2.0, "2", True, None, 1_000_001])
+def test_invalid_ticket_counts_are_rejected_and_nothing_changes(
+    client, auth_headers, admin_headers, db_session, bad_tickets
+):
+    event = create_event(client, admin_headers, seats_available=100)
+
+    response = client.post(book_url(event["id"]), json={"tickets": bad_tickets}, headers=auth_headers)
+
+    assert response.status_code == 422
+    assert current_seats(client, auth_headers, event["id"]) == 100
+    assert booking_count(db_session) == 0
+
+
+def test_missing_tickets_field_is_rejected(client, auth_headers, admin_headers):
+    event = create_event(client, admin_headers)
+    response = client.post(book_url(event["id"]), json={}, headers=auth_headers)
+    assert response.status_code == 422
