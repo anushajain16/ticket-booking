@@ -3,10 +3,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.database import Base, engine
-
-# TODO: include routers here as you build them, e.g.
-# from app.routers import auth, events, bookings
-# app.include_router(auth.router, prefix="/api/auth", tags=["auth"])
+from app.routers import auth
 
 Base.metadata.create_all(bind=engine)
 
@@ -19,6 +16,7 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+app.include_router(auth.router, prefix="/api/auth", tags=["auth"])
 
 @app.get("/api/health")
 def health():
