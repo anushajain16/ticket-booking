@@ -1,10 +1,9 @@
 """Tests for POST /api/events/{id}/add-seats."""
 from tests.helpers import create_event
-
+import pytest
 
 def add_seats_url(event_id):
     return f"/api/events/{event_id}/add-seats"
-
 
 def current_seats(client, headers, event_id):
     """Seats left on an event, read back through the public list endpoint."""
@@ -31,3 +30,24 @@ def test_adding_seats_twice_accumulates(client, admin_headers):
 def test_add_seats_to_unknown_event_returns_404(client, admin_headers):
     response = client.post(add_seats_url(9999), json={"seats": 5}, headers=admin_headers)
     assert response.status_code == 404
+
+
+def test_unknown_event_error_has_a_clear_message(client, admin_headers):
+    response = client.post(add_seats_url(9999), json={"seats": 5}, headers=admin_headers)
+    assert response.json()["detail"] == "Event not found"
+
+
+@pytest.mark.parametrize("bad_seats", [0, -5, 1.5, 5.0, "5", True, None, 1_000_001])
+def test_add_seats_rejects_invalid_amounts_and_leaves_seats_unchanged(client, admin_headers, bad_seats):
+    event = create_event(client, admin_headers, seats_available=100)
+
+    response = client.post(add_seats_url(event["id"]), json={"seats": bad_seats}, headers=admin_headers)
+
+    assert response.status_code == 422
+    assert current_seats(client, admin_headers, event["id"]) == 100
+
+
+def test_add_seats_rejects_missing_field(client, admin_headers):
+    event = create_event(client, admin_headers)
+    response = client.post(add_seats_url(event["id"]), json={}, headers=admin_headers)
+    assert response.status_code == 422
