@@ -24,3 +24,42 @@ def test_search_without_filters_returns_upcoming_sorted_by_start(client, auth_he
 
     assert response.status_code == 200
     assert codes(response) == ["SOON", "LATE"]  # past event excluded
+
+def seed_text_events(client, admin_headers):
+    create_event(client, admin_headers, code="A", name="Rock Night", venue="City Arena", category="concert")
+    create_event(client, admin_headers, code="B", name="Python Summit", venue="Expo Hall", category="conference")
+    create_event(client, admin_headers, code="C", name="Derby Day", venue="City Stadium", category="sports")
+
+
+def test_search_by_name_is_case_insensitive_and_partial(client, auth_headers, admin_headers):
+    seed_text_events(client, admin_headers)
+    assert codes(client.get(URL, params={"q": "ROCK"}, headers=auth_headers)) == ["A"]
+    assert codes(client.get(URL, params={"q": "sum"}, headers=auth_headers)) == ["B"]
+
+
+def test_search_by_venue_is_case_insensitive_and_partial(client, auth_headers, admin_headers):
+    seed_text_events(client, admin_headers)
+    assert codes(client.get(URL, params={"venue": "city"}, headers=auth_headers)) == ["A", "C"]
+
+
+def test_search_by_category_is_exact_and_case_insensitive(client, auth_headers, admin_headers):
+    seed_text_events(client, admin_headers)
+    assert codes(client.get(URL, params={"category": "Sports"}, headers=auth_headers)) == ["C"]
+
+
+def test_search_with_no_matches_returns_empty_list(client, auth_headers, admin_headers):
+    seed_text_events(client, admin_headers)
+    response = client.get(URL, params={"q": "zzz"}, headers=auth_headers)
+    assert response.status_code == 200
+    assert response.json() == []
+
+
+def test_search_treats_percent_as_a_literal_character(client, auth_headers, admin_headers):
+    # "%" is a SQL LIKE wildcard; it must not match every event.
+    seed_text_events(client, admin_headers)
+    assert codes(client.get(URL, params={"q": "%"}, headers=auth_headers)) == []
+
+
+def test_search_rejects_unknown_category(client, auth_headers):
+    response = client.get(URL, params={"category": "circus"}, headers=auth_headers)
+    assert response.status_code == 422
