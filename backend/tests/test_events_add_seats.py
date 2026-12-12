@@ -1,6 +1,9 @@
 """Tests for POST /api/events/{id}/add-seats."""
 from tests.helpers import create_event
 import pytest
+from sqlalchemy import text
+from app.models import Event
+from app.services.event_service import EventService
 
 def add_seats_url(event_id):
     return f"/api/events/{event_id}/add-seats"
@@ -75,3 +78,17 @@ def test_authorization_is_checked_before_the_event_lookup(client, auth_headers):
     # A regular user must get 403 even for an unknown event: no information leak.
     response = client.post(add_seats_url(9999), json={"seats": 5}, headers=auth_headers)
     assert response.status_code == 403
+
+
+def test_add_seats_does_not_overwrite_a_concurrent_change(client, admin_headers, db_session):
+    event = create_event(client, admin_headers, seats_available=100)
+    service = EventService(db_session)
+
+    db_session.get(Event, event["id"])  # this "request" has read seats = 100 ...
+    db_session.execute(                 # ... then another request changes it to 150
+        text("UPDATE events SET seats_available = 150 WHERE id = :id"), {"id": event["id"]}
+    )
+
+    updated = service.add_seats(event["id"], 50)
+
+    assert updated.seats_available == 200  # 150 + 50, not a stale 100 + 50
