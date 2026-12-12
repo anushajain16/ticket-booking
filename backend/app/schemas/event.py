@@ -2,7 +2,14 @@
 from datetime import datetime
 from decimal import Decimal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from typing import Annotated, Literal
+from pydantic import BaseModel, BeforeValidator, Field, field_validator , ConfigDict
+
+# Category accepted case-insensitively ("Sports" -> "sports"), then validated.
+Category = Annotated[
+    Literal["concert", "conference", "sports", "theatre"],
+    BeforeValidator(lambda v: v.lower() if isinstance(v, str) else v),
+]
 
 
 class EventCreate(BaseModel):

@@ -5,7 +5,7 @@ them to status codes.
 """
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
-
+from sqlalchemy import select
 from app.models import Booking, Event
 from app.schemas.event import EventCreate
 from datetime import datetime, timezone
@@ -15,6 +15,10 @@ class EventCodeAlreadyExists(Exception):
 
 class EventHasBookings(Exception):
     """Raised when deleting an event that already has bookings."""
+
+def _escape_like(text: str) -> str:
+        """Escape LIKE wildcards so user input is matched literally."""
+        return text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
 
 class EventService:
     def __init__(self, db: Session):
@@ -41,9 +45,17 @@ class EventService:
         self.db.refresh(event)
         return event
 
-    def search(self) -> list[Event]:
-        # Minimal for now: same as the upcoming list. Filters are added per cycle.
-        return self.list_upcoming()
+    def search(self, q: str | None = None, venue: str | None = None,
+               category: str | None = None) -> list[Event]:
+        now = datetime.now(timezone.utc)
+        stmt = select(Event).where(Event.starts_at >= now)
+        if q:
+            stmt = stmt.where(Event.name.ilike(f"%{_escape_like(q)}%", escape="\\"))
+        if venue:
+            stmt = stmt.where(Event.venue.ilike(f"%{_escape_like(venue)}%", escape="\\"))
+        if category:
+            stmt = stmt.where(Event.category == category.lower())
+        return list(self.db.scalars(stmt.order_by(Event.starts_at)))
 
     def _get(self, event_id: int) -> Event:
         event = self.db.get(Event, event_id)

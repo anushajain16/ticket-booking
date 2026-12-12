@@ -4,7 +4,7 @@ from sqlalchemy.orm import Session
 
 from app.database import get_db
 from app.deps import require_admin, get_current_user
-from app.schemas.event import EventCreate, EventOut
+from app.schemas.event import EventCreate, EventOut, Category
 from app.services.event_service import EventCodeAlreadyExists, EventService , EventNotFound, EventHasBookings
 
 router = APIRouter()
@@ -55,8 +55,12 @@ def delete_event(event_id: int, service: EventService = Depends(get_event_servic
         )
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
-# NOTE: must be registered before any "/{event_id}" route so "search"
-# is never interpreted as an event id.
 @router.get("/search", response_model=list[EventOut], dependencies=[Depends(get_current_user)])
-def search_events(db: Session = Depends(get_db)):
-    return EventService(db).search()
+def search_events(
+    q: str | None = None,
+    venue: str | None = None,
+    category: Category | None = None,
+    db: Session = Depends(get_db),
+):
+    return EventService(db).search(q=q, venue=venue, category=category)
+
