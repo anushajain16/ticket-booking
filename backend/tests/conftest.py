@@ -38,6 +38,14 @@ def client(db_session):
     app.dependency_overrides.clear()
 
 @pytest.fixture()
+def auth_headers(client):
+    """Register + log in a regular user; return headers ready to send."""
+    creds = {"email": "alice@example.com", "password": "secret123"}
+    client.post("/api/auth/register", json={"name": "Alice", **creds})
+    token = client.post("/api/auth/login", json=creds).json()["access_token"]
+    return {"Authorization": f"Bearer {token}"}
+
+@pytest.fixture()
 def admin_headers(db_session):
     """Insert an admin directly (public registration can never create one)."""
     from app.models import User
