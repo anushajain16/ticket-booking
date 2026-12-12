@@ -1,28 +1,20 @@
-"""Authentication endpoints."""
-from fastapi import APIRouter, Depends
+"""Authentication endpoints. Thin HTTP layer; logic lives in AuthService."""
+from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
-from fastapi import HTTPException
+
 from app.database import get_db
-from app.models import User
 from app.schemas.auth import RegisterRequest, UserOut
-from app.security import hash_password
+from app.services.auth_service import AuthService, EmailAlreadyRegistered
 
 router = APIRouter()
 
 
-@router.post("/register", response_model=UserOut, status_code=201)
-def register(payload: RegisterRequest, db: Session = Depends(get_db)):
+def get_auth_service(db: Session = Depends(get_db)) -> AuthService:
+    return AuthService(db)
 
-    if db.query(User).filter(User.email == payload.email).first():
-        raise HTTPException(409, "Email is already registered")
-    
-    user = User(
-        name=payload.name,
-        email=payload.email,
-        hashed_password=hash_password(payload.password),
-        role="user",
-    )
-    db.add(user)
-    db.commit()
-    db.refresh(user)
-    return user
+@router.post("/register", response_model=UserOut, status_code=status.HTTP_201_CREATED)
+def register(payload: RegisterRequest, service: AuthService = Depends(get_auth_service)):
+    try:
+        return service.register(payload.name, payload.email, payload.password)
+    except EmailAlreadyRegistered:
+        raise HTTPException(status.HTTP_409_CONFLICT, "Email is already registered")
