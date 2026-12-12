@@ -1,20 +1,26 @@
-"""Event endpoints."""
-from fastapi import APIRouter, Depends, HTTPException
+"""Event endpoints. Thin HTTP layer; logic lives in EventService."""
+from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
+
 from app.database import get_db
 from app.deps import require_admin
-from app.models import Event
 from app.schemas.event import EventCreate, EventOut
+from app.services.event_service import EventCodeAlreadyExists, EventService
 
 router = APIRouter()
 
+def get_event_service(db: Session = Depends(get_db)) -> EventService:
+    return EventService(db)
 
-@router.post("", response_model=EventOut, status_code=201, dependencies=[Depends(require_admin)])
-def create_event(payload: EventCreate, db: Session = Depends(get_db)):
-    if db.query(Event).filter(Event.code == payload.code).first():
-        raise HTTPException(409, "An event with this code already exists")
-    event = Event(**payload.model_dump())
-    db.add(event)
-    db.commit()
-    db.refresh(event)
-    return event
+
+@router.post(
+    "",
+    response_model=EventOut,
+    status_code=status.HTTP_201_CREATED,
+    dependencies=[Depends(require_admin)],
+)
+def create_event(payload: EventCreate, service: EventService = Depends(get_event_service)):
+    try:
+        return service.create(payload)
+    except EventCodeAlreadyExists:
+        raise HTTPException(status.HTTP_409_CONFLICT, "An event with this code already exists")
