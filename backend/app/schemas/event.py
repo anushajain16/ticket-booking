@@ -44,3 +44,7 @@ class EventOut(BaseModel):
     starts_at: datetime
     ticket_price: float
     seats_available: int
+
+class AddSeatsRequest(BaseModel):
+    """Body for POST /api/events/{id}/add-seats."""
+    seats: int

@@ -6,7 +6,7 @@ from app.database import get_db
 from app.deps import require_admin, get_current_user
 from app.services.event_service import EventCodeAlreadyExists, EventService , EventNotFound, EventHasBookings
 from typing import Annotated
-from app.schemas.event import EventCreate, EventOut
+from app.schemas.event import EventCreate, EventOut, AddSeatsRequest
 from app.schemas.event_search import EventSearchCriteria
 
 router = APIRouter()
@@ -40,6 +40,11 @@ def update_event(
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Event not found")
     except EventCodeAlreadyExists:
         raise HTTPException(status.HTTP_409_CONFLICT, "An event with this code already exists")
+
+@router.post("/{event_id}/add-seats", response_model=EventOut)
+def add_seats(event_id: int, body: AddSeatsRequest, db: Session = Depends(get_db)):
+    try: return EventService(db).add_seats(event_id, body.seats)
+    except EventNotFound: raise HTTPException(404, "Event not found")
 
 @router.delete(
     "/{event_id}",

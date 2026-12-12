@@ -86,6 +86,13 @@ class EventService:
         self.db.refresh(event)
         return event
 
+    def add_seats(self, event_id: int, seats: int) -> Event:
+        event = self._get(event_id)
+        event.seats_available += seats
+        self.db.commit()
+        self.db.refresh(event)
+        return event
+
     def search(self, criteria: EventSearchCriteria) -> list[Event]:
         """Upcoming events matching ALL given filters, soonest first.
 
