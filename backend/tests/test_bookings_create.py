@@ -1,0 +1,72 @@
+"""Tests for POST /api/events/{id}/book."""
+from datetime import datetime, timedelta, timezone
+
+from sqlalchemy import func, select
+
+from app.models import Booking
+from tests.helpers import create_event
+
+
+def book_url(event_id):
+    return f"/api/events/{event_id}/book"
+
+
+def current_seats(client, headers, event_id):
+    """Seats left on an event, read back through the public list endpoint."""
+    events = client.get("/api/events", headers=headers).json()
+    return next(e["seats_available"] for e in events if e["id"] == event_id)
+
+
+def booking_count(db_session):
+    return db_session.scalar(select(func.count()).select_from(Booking))
+
+
+def my_id(client, headers):
+    return client.get("/api/auth/me", headers=headers).json()["id"]
+
+
+def test_user_can_book_tickets(client, auth_headers, admin_headers):
+    event = create_event(client, admin_headers, ticket_price=49.99, seats_available=100)
+
+    response = client.post(book_url(event["id"]), json={"tickets": 3}, headers=auth_headers)
+
+    assert response.status_code == 201
+    body = response.json()
+    assert body["event_id"] == event["id"]
+    assert body["tickets"] == 3
+    assert body["total_price"] == 149.97  # 49.99 x 3, exact (Decimal maths)
+    assert body["status"] == "confirmed"
+
+
+def test_booking_decreases_available_seats(client, auth_headers, admin_headers):
+    event = create_event(client, admin_headers, seats_available=100)
+    client.post(book_url(event["id"]), json={"tickets": 3}, headers=auth_headers)
+    assert current_seats(client, auth_headers, event["id"]) == 97
+
+
+def test_booking_is_stored_for_the_current_user_with_a_timestamp(client, auth_headers, admin_headers, db_session):
+    event = create_event(client, admin_headers)
+
+    response = client.post(book_url(event["id"]), json={"tickets": 2}, headers=auth_headers)
+
+    stored = db_session.get(Booking, response.json()["id"])
+    assert stored.user_id == my_id(client, auth_headers)
+    assert stored.event_id == event["id"]
+    assert stored.tickets == 2
+    assert stored.status == "confirmed"
+    booked_at = datetime.fromisoformat(response.json()["booked_at"])
+    assert booked_at.tzinfo is not None
+    assert abs(datetime.now(timezone.utc) - booked_at) < timedelta(minutes=1)
+
+
+def test_booking_an_unknown_event_returns_404(client, auth_headers):
+    response = client.post(book_url(9999), json={"tickets": 1}, headers=auth_headers)
+    assert response.status_code == 404
+    assert response.json()["detail"] == "Event not found"
+
+
+def test_anonymous_cannot_book(client, admin_headers):
+    event = create_event(client, admin_headers, seats_available=100)
+    response = client.post(book_url(event["id"]), json={"tickets": 1})
+    assert response.status_code == 401
+    assert current_seats(client, admin_headers, event["id"]) == 100
