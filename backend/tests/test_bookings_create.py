@@ -122,3 +122,28 @@ def test_seats_never_go_negative_across_several_bookings(client, auth_headers, a
     ]
     assert statuses == [201, 409, 409]
     assert current_seats(client, auth_headers, event["id"]) == 1
+
+
+def test_cannot_book_an_event_that_already_started(client, auth_headers, admin_headers, db_session):
+    # Admins may create past events (see design notes); they just can't be booked.
+    event = create_event(client, admin_headers, starts_at=in_days(-1), seats_available=100)
+
+    response = client.post(book_url(event["id"]), json={"tickets": 1}, headers=auth_headers)
+
+    assert response.status_code == 409
+    assert response.json()["detail"] == "Event has already started"
+    assert booking_count(db_session) == 0
+
+
+def test_cannot_book_an_event_that_started_a_minute_ago(client, auth_headers, admin_headers):
+    started = (datetime.now(timezone.utc) - timedelta(minutes=1)).isoformat()
+    event = create_event(client, admin_headers, starts_at=started)
+    response = client.post(book_url(event["id"]), json={"tickets": 1}, headers=auth_headers)
+    assert response.status_code == 409
+
+
+def test_can_book_an_event_starting_soon(client, auth_headers, admin_headers):
+    soon = (datetime.now(timezone.utc) + timedelta(minutes=5)).isoformat()
+    event = create_event(client, admin_headers, starts_at=soon)
+    response = client.post(book_url(event["id"]), json={"tickets": 1}, headers=auth_headers)
+    assert response.status_code == 201
