@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 from sqlalchemy import select
 from app.models import Booking, Event
 from app.schemas.event import EventCreate
-from datetime import datetime, timezone
+from datetime import date, datetime, time, timedelta, timezone
 from decimal import Decimal
 
 class EventCodeAlreadyExists(Exception):
@@ -48,7 +48,8 @@ class EventService:
 
     def search(self, q: str | None = None, venue: str | None = None,
                category: str | None = None, min_price: Decimal | None = None,
-               max_price: Decimal | None = None) -> list[Event]:
+               max_price: Decimal | None = None, date_from: date | None = None,
+               date_to: date | None = None) -> list[Event]:
         now = datetime.now(timezone.utc)
         stmt = select(Event).where(Event.starts_at >= now)
         if q:
@@ -61,6 +62,14 @@ class EventService:
             stmt = stmt.where(Event.ticket_price >= min_price)
         if max_price is not None:
             stmt = stmt.where(Event.ticket_price <= max_price)
+        if date_from is not None:
+            # Start of the first day, UTC.
+            start = datetime.combine(date_from, time.min, tzinfo=timezone.utc)
+            stmt = stmt.where(Event.starts_at >= start)
+        if date_to is not None:
+            # Strictly before the next day, so the whole last day is included.
+            end = datetime.combine(date_to + timedelta(days=1), time.min, tzinfo=timezone.utc)
+            stmt = stmt.where(Event.starts_at < end)
         return list(self.db.scalars(stmt.order_by(Event.starts_at)))
 
     def _get(self, event_id: int) -> Event:

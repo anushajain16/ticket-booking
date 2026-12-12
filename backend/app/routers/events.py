@@ -7,6 +7,7 @@ from app.deps import require_admin, get_current_user
 from app.schemas.event import EventCreate, EventOut, Category
 from app.services.event_service import EventCodeAlreadyExists, EventService , EventNotFound, EventHasBookings
 from decimal import Decimal
+from datetime import date, datetime
 
 router = APIRouter()
 
@@ -63,9 +64,14 @@ def search_events(
     category: Category | None = None,
     min_price: Decimal | None = Query(None, ge=0),
     max_price: Decimal | None = Query(None, ge=0),
+    date_from: date | None = None,
+    date_to: date | None = None,
     db: Session = Depends(get_db),
 ):
     if min_price is not None and max_price is not None and min_price > max_price:
         raise HTTPException(422, "min_price cannot be greater than max_price")
+    if date_from is not None and date_to is not None and date_from > date_to:
+        raise HTTPException(422, "date_from cannot be after date_to")
     return EventService(db).search(q=q, venue=venue, category=category,
-                                   min_price=min_price, max_price=max_price)
+                                   min_price=min_price, max_price=max_price,
+                                   date_from=date_from, date_to=date_to)

@@ -1,4 +1,6 @@
 """Tests for GET /api/events/search."""
+from datetime import datetime, timedelta, timezone
+
 from tests.helpers import create_event, in_days
 
 URL = "/api/events/search"
