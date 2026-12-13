@@ -38,3 +38,4 @@ class EventSummary(BaseModel):
 class BookingDetailOut(BookingOut):
     """A booking together with its event, for GET /api/bookings/me."""
     event: EventSummary
+    can_cancel: bool

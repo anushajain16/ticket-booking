@@ -51,3 +51,10 @@ class Booking(Base):
 
     user: Mapped[User] = relationship(back_populates="bookings")
     event: Mapped[Event] = relationship(back_populates="bookings")
+
+    @property
+    def can_cancel(self) -> bool:
+        """A booking can be cancelled while it is confirmed and its event
+        has not started yet. Single source of truth for this rule: used by
+        the "My Bookings" list and by the cancel endpoint."""
+        return self.status == "confirmed" and self.event.starts_at > datetime.now(timezone.utc)
