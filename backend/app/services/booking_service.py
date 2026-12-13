@@ -57,9 +57,24 @@ class BookingService:
             raise BookingAlreadyCancelled()
         if booking.event.starts_at <= datetime.now(timezone.utc):
             raise EventAlreadyStarted()
-        booking.status = "cancelled"
-        booking.event.seats_available += booking.tickets
-        self.db.commit()
+                # Atomic claim: only one request can flip confirmed -> cancelled, so
+        # seats can never be returned twice, even for concurrent requests.
+        claimed = self.db.execute(
+            update(Booking)
+            .where(Booking.id == booking.id, Booking.status == "confirmed")
+            .values(status="cancelled")
+            .execution_options(synchronize_session=False)
+        )
+        if claimed.rowcount == 0:
+            raise BookingAlreadyCancelled()
+
+        self.db.execute(
+            update(Event)
+            .where(Event.id == booking.event_id)
+            .values(seats_available=Event.seats_available + booking.tickets)
+            .execution_options(synchronize_session=False)
+        )
+        self.db.commit()  # status change and seat refund are saved together
         self.db.refresh(booking)
         return booking
 
