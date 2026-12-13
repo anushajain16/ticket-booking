@@ -55,6 +55,8 @@ class BookingService:
             raise BookingNotFound()
         if booking.status == "cancelled":
             raise BookingAlreadyCancelled()
+        if booking.event.starts_at <= datetime.now(timezone.utc):
+            raise EventAlreadyStarted()
         booking.status = "cancelled"
         booking.event.seats_available += booking.tickets
         self.db.commit()

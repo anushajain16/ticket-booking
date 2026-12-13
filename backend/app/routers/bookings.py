@@ -39,3 +39,5 @@ def cancel_booking(booking_id: int, user: User = Depends(get_current_user), db: 
         raise HTTPException(404, "Booking not found")
     except BookingAlreadyCancelled:
         raise HTTPException(409, "Booking is already cancelled")
+    except EventAlreadyStarted:
+        raise HTTPException(409, "Event has already started")
