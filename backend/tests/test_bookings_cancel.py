@@ -1,7 +1,10 @@
 """Tests for POST /api/bookings/{id}/cancel."""
 from tests.helpers import create_event
 from datetime import datetime, timedelta, timezone
-from app.models import Event
+import pytest
+from sqlalchemy import select, text
+from app.models import Booking, Event, User
+from app.services.booking_service import BookingAlreadyCancelled, BookingService
 
 def cancel_url(booking_id):
     return f"/api/bookings/{booking_id}/cancel"
@@ -135,3 +138,22 @@ def test_can_cancel_an_event_starting_soon(client, auth_headers, admin_headers):
     event = create_event(client, admin_headers, starts_at=soon)
     booking = book(client, auth_headers, event["id"])
     assert client.post(cancel_url(booking["id"]), headers=auth_headers).status_code == 200
+
+
+def test_concurrent_cancellation_cannot_return_the_seats_twice(client, auth_headers, admin_headers, db_session):
+    event = create_event(client, admin_headers, seats_available=10)
+    booking = book(client, auth_headers, event["id"], tickets=3)  # 7 seats left
+    user = db_session.scalar(select(User).where(User.email == "alice@example.com"))
+    service = BookingService(db_session)
+
+    stale = db_session.get(Booking, booking["id"])  # this "request" has read status = confirmed ...
+    db_session.execute(                             # ... then another request cancels it and returns the seats
+        text("UPDATE bookings SET status = 'cancelled' WHERE id = :id"), {"id": booking["id"]}
+    )
+    db_session.execute(text("UPDATE events SET seats_available = 10 WHERE id = :id"), {"id": event["id"]})
+    assert stale.status == "confirmed"  # premise: our in-memory copy really is stale
+
+    with pytest.raises(BookingAlreadyCancelled):
+        service.cancel(user, booking["id"])
+
+    assert db_session.scalar(select(Event.seats_available).where(Event.id == event["id"])) == 10  # not 13
