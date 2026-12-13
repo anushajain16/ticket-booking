@@ -1,9 +1,19 @@
-"""Business logic for booking tickets."""
-from sqlalchemy.orm import Session
+"""Business logic for booking tickets.
+
+The service raises domain exceptions; the router maps them to HTTP codes.
+"""
 from datetime import datetime, timezone
+
+from sqlalchemy import select, update
+from sqlalchemy.orm import Session
+
 from app.models import Booking, Event, User
 from app.services.event_service import EventNotFound
-from sqlalchemy import select, update
+
+
+class EventAlreadyStarted(Exception):
+    """The event's start time has passed, so it can no longer be booked."""
+
 
 class InsufficientSeats(Exception):
     """More tickets requested than seats left."""
@@ -13,15 +23,31 @@ class InsufficientSeats(Exception):
         self.available = available
         super().__init__(f"Not enough seats available: requested {requested}, only {available} left")
 
-class EventAlreadyStarted(Exception):
-    """The event's start time has passed, so it can no longer be booked."""
 
 class BookingService:
     def __init__(self, db: Session):
         self.db = db
 
     def book(self, user: User, event_id: int, tickets: int) -> Booking:
-        # populate_existing: always read fresh values, never a stale cached row.
+        """Book `tickets` seats for `user`; seats and booking commit together."""
+        event = self._load_bookable_event(event_id)
+        self._reserve_seats(event.id, tickets)
+
+        booking = Booking(
+            user_id=user.id,
+            event_id=event.id,
+            tickets=tickets,
+            # Price snapshot: later price changes never affect this booking.
+            total_price=event.ticket_price * tickets,
+        )
+        self.db.add(booking)
+        # One commit: if anything above fails, the seat change is discarded too.
+        self.db.commit()
+        self.db.refresh(booking)
+        return booking
+
+    def _load_bookable_event(self, event_id: int) -> Event:
+        """Fetch the event (fresh from the DB) and ensure it has not started."""
         event = self.db.scalar(
             select(Event).where(Event.id == event_id).execution_options(populate_existing=True)
         )
@@ -29,12 +55,18 @@ class BookingService:
             raise EventNotFound()
         if event.starts_at <= datetime.now(timezone.utc):
             raise EventAlreadyStarted()
+        return event
 
-        # Atomic reservation: the database only decrements if enough seats are
-        # left, so concurrent requests can never push seats below zero.
+    def _reserve_seats(self, event_id: int, tickets: int) -> None:
+        """Atomically take `tickets` seats, or raise InsufficientSeats.
+
+        The condition `seats_available >= tickets` lives inside the UPDATE, so
+        the database decides. Concurrent requests can never oversell, and no
+        check-then-write gap exists.
+        """
         reserved = self.db.execute(
             update(Event)
-            .where(Event.id == event.id, Event.seats_available >= tickets)
+            .where(Event.id == event_id, Event.seats_available >= tickets)
             .values(seats_available=Event.seats_available - tickets)
             .execution_options(synchronize_session=False)
         )
@@ -44,14 +76,3 @@ class BookingService:
             if available is None:  # deleted in the meantime
                 raise EventNotFound()
             raise InsufficientSeats(tickets, available)
-
-        booking = Booking(
-            user_id=user.id,
-            event_id=event.id,
-            tickets=tickets,
-            total_price=event.ticket_price * tickets,
-        )
-        self.db.add(booking)
-        self.db.commit()
-        self.db.refresh(booking)
-        return booking
