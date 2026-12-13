@@ -79,3 +79,6 @@ class BookingService:
             if available is None:  # deleted in the meantime
                 raise EventNotFound()
             raise InsufficientSeats(tickets, available)
+
+    def list_for_user(self, user: User) -> list[Booking]:
+        return list(self.db.scalars(select(Booking).where(Booking.user_id == user.id)))
