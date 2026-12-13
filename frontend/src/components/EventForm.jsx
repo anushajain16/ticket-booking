@@ -58,7 +58,7 @@ function StartsAtInput({ value, onChange, ...fieldProps }) {
         type="time" aria-label="Start time" value={time} onClick={openPicker}
         aria-invalid={fieldProps['aria-invalid']}
         onChange={(e) => { setTime(e.target.value); emit(date, e.target.value) }}
-        className="input date-field w-[8.5rem] flex-none !px-3"
+        className="input date-field w-[10.5rem] flex-none !px-3"
       />
     </div>
   )
