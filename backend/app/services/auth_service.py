@@ -19,28 +19,17 @@ class AuthService:
     def __init__(self, db: Session):
         self.db = db
 
-    def register(self, name: str, email: str, password: str) -> User:
-        if self._find_by_email(email):
-            raise EmailAlreadyRegistered(email)
-
-        user = User(
-            name=name,
-            email=email,
-            hashed_password=hash_password(password),
-            role="user",  # admins are never created through public registration
-        )
-        self.db.add(user)
-        try:
-            self.db.commit()
-        except IntegrityError:
-            # Two simultaneous requests passed the check above; the DB constraint caught it
-            self.db.rollback()
-            raise EmailAlreadyRegistered(email)
-        self.db.refresh(user)
-        return user
+    def register(self, name, email, password) -> User:
+        """Public sign-up. The role is fixed to "user": nobody can make
+        themselves an admin through the API."""
+        return self._create_user(name, email, password, role="user")
 
     def create_admin(self, name, email, password) -> User:
-        user = User(name=name, email=email.lower(), hashed_password=hash_password(password), role="admin")
+        """Trusted, server-side only (scripts/create_admin.py); never exposed over HTTP."""
+        return self._create_user(name, email, password, role="admin")
+
+    def _create_user(self, name, email, password, role: str) -> User:
+        user = User(name=name, email=email.lower(), hashed_password=hash_password(password), role=role)
         self.db.add(user)
         try: self.db.commit()
         except IntegrityError:
