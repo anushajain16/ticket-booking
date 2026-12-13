@@ -1,6 +1,7 @@
 """Tests for POST /api/bookings/{id}/cancel."""
 from tests.helpers import create_event
-
+from datetime import datetime, timedelta, timezone
+from app.models import Event
 
 def cancel_url(booking_id):
     return f"/api/bookings/{booking_id}/cancel"
@@ -108,3 +109,29 @@ def test_cancelling_twice_is_rejected_and_seats_are_returned_only_once(client, a
     assert second.status_code == 409
     assert second.json()["detail"] == "Booking is already cancelled"
     assert current_seats(client, auth_headers, event["id"]) == 10  # not 13
+
+
+def start_event_an_hour_ago(db_session, event_id):
+    db_session.get(Event, event_id).starts_at = datetime.now(timezone.utc) - timedelta(hours=1)
+    db_session.commit()
+
+
+def test_cannot_cancel_after_the_event_has_started(client, auth_headers, admin_headers, db_session):
+    event = create_event(client, admin_headers, seats_available=10)
+    booking = book(client, auth_headers, event["id"], tickets=2)
+    start_event_an_hour_ago(db_session, event["id"])
+
+    response = client.post(cancel_url(booking["id"]), headers=auth_headers)
+
+    assert response.status_code == 409
+    assert response.json()["detail"] == "Event has already started"
+    assert db_session.get(Event, event["id"]).seats_available == 8  # nothing returned
+    [item] = client.get("/api/bookings/me", headers=auth_headers).json()
+    assert item["status"] == "confirmed"
+
+
+def test_can_cancel_an_event_starting_soon(client, auth_headers, admin_headers):
+    soon = (datetime.now(timezone.utc) + timedelta(minutes=5)).isoformat()
+    event = create_event(client, admin_headers, starts_at=soon)
+    booking = book(client, auth_headers, event["id"])
+    assert client.post(cancel_url(booking["id"]), headers=auth_headers).status_code == 200
