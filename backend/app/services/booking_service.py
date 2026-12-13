@@ -10,6 +10,8 @@ from sqlalchemy.orm import Session, selectinload
 from app.models import Booking, Event, User
 from app.services.event_service import EventNotFound
 
+class BookingNotFound(Exception):
+    """No such booking (or it belongs to someone else)."""
 
 class EventAlreadyStarted(Exception):
     """The event's start time has passed, so it can no longer be booked."""
@@ -42,6 +44,16 @@ class BookingService:
         )
         self.db.add(booking)
         # One commit: if anything above fails, the seat change is discarded too.
+        self.db.commit()
+        self.db.refresh(booking)
+        return 
+
+    def cancel(self, user: User, booking_id: int) -> Booking:
+        booking = self.db.get(Booking, booking_id)
+        if booking is None:
+            raise BookingNotFound()
+        booking.status = "cancelled"
+        booking.event.seats_available += booking.tickets
         self.db.commit()
         self.db.refresh(booking)
         return booking

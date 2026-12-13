@@ -5,7 +5,7 @@ from app.database import get_db
 from app.deps import get_current_user
 from app.models import User
 from app.schemas.booking import BookingOut, BookRequest, BookingDetailOut
-from app.services.booking_service import BookingService, InsufficientSeats,EventAlreadyStarted
+from app.services.booking_service import BookingService, InsufficientSeats,EventAlreadyStarted, BookingNotFound
 from app.services.event_service import EventNotFound
 
 router = APIRouter(prefix="/api", tags=["bookings"])
@@ -30,3 +30,10 @@ def book_event(
 @router.get("/bookings/me", response_model=list[BookingDetailOut])
 def my_bookings(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     return BookingService(db).list_for_user(user)
+
+@router.post("/bookings/{booking_id}/cancel", response_model=BookingDetailOut)
+def cancel_booking(booking_id: int, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    try:
+        return BookingService(db).cancel(user, booking_id)
+    except BookingNotFound:
+        raise HTTPException(404, "Booking not found")
