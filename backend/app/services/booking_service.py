@@ -5,7 +5,7 @@ The service raises domain exceptions; the router maps them to HTTP codes.
 from datetime import datetime, timezone
 
 from sqlalchemy import select, update
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, selectinload
 
 from app.models import Booking, Event, User
 from app.services.event_service import EventNotFound
@@ -84,10 +84,16 @@ class BookingService:
         return list(self.db.scalars(select(Booking).where(Booking.user_id == user.id)))
 
     def list_for_user(self, user: User) -> list[Booking]:
+        """The user's own bookings (confirmed and cancelled), newest first.
+        Only rows owned by `user` are ever returned. Events are eager-loaded
+        so the list costs a fixed number of queries however many bookings
+        the user has (no N+1).
+        """
         # Newest first; id breaks ties between bookings made in the same instant.
         query = (
             select(Booking)
             .where(Booking.user_id == user.id)
+            .options(selectinload(Booking.event))  # one extra query, not one per booking
             .order_by(Booking.booked_at.desc(), Booking.id.desc())
         )
         return list(self.db.scalars(query))
