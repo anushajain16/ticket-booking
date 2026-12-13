@@ -4,7 +4,7 @@ from datetime import datetime, timedelta, timezone
 from sqlalchemy import func, select
 import pytest
 from app.models import Booking
-from tests.helpers import create_event, in_days
+from tests.helpers import create_event, in_days, event_payload
 
 
 def book_url(event_id):
@@ -147,3 +147,17 @@ def test_can_book_an_event_starting_soon(client, auth_headers, admin_headers):
     event = create_event(client, admin_headers, starts_at=soon)
     response = client.post(book_url(event["id"]), json={"tickets": 1}, headers=auth_headers)
     assert response.status_code == 201
+
+
+def test_total_price_is_frozen_at_booking_time(client, auth_headers, admin_headers, db_session):
+    event = create_event(client, admin_headers, ticket_price=50, seats_available=100)
+    first = client.post(book_url(event["id"]), json={"tickets": 2}, headers=auth_headers).json()
+
+    # The admin raises the price afterwards (PUT is a full replace).
+    changed = event_payload(ticket_price=80, seats_available=98)
+    assert client.put(f"/api/events/{event['id']}", json=changed, headers=admin_headers).status_code == 200
+    second = client.post(book_url(event["id"]), json={"tickets": 2}, headers=auth_headers).json()
+
+    assert first["total_price"] == 100.0   # old price x 2
+    assert second["total_price"] == 160.0  # new price x 2
+    assert float(db_session.get(Booking, first["id"]).total_price) == 100.0  # still stored as booked
