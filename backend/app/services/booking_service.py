@@ -46,20 +46,18 @@ class BookingService:
         # One commit: if anything above fails, the seat change is discarded too.
         self.db.commit()
         self.db.refresh(booking)
-        return 
+        return booking
 
     def cancel(self, user: User, booking_id: int) -> Booking:
         booking = self.db.get(Booking, booking_id)
-        if booking is None:
+        # Someone else's booking looks the same as a missing one (no leaking ids).
+        if booking is None or booking.user_id != user.id:
             raise BookingNotFound()
         booking.status = "cancelled"
         booking.event.seats_available += booking.tickets
         self.db.commit()
         self.db.refresh(booking)
         return booking
-
-    def list_for_user(self, user: User) -> list[Booking]:
-        return list(self.db.scalars(select(Booking)))
 
     def _load_bookable_event(self, event_id: int) -> Event:
         """Fetch the event (fresh from the DB) and ensure it has not started."""
@@ -91,9 +89,6 @@ class BookingService:
             if available is None:  # deleted in the meantime
                 raise EventNotFound()
             raise InsufficientSeats(tickets, available)
-
-    def list_for_user(self, user: User) -> list[Booking]:
-        return list(self.db.scalars(select(Booking).where(Booking.user_id == user.id)))
 
     def list_for_user(self, user: User) -> list[Booking]:
         """The user's own bookings (confirmed and cancelled), newest first.

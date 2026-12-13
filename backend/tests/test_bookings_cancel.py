@@ -66,3 +66,32 @@ def test_anonymous_cannot_cancel(client, auth_headers, admin_headers):
 
     assert response.status_code == 401
     assert current_seats(client, auth_headers, event["id"]) == 8
+
+
+def second_user_headers(client):
+    """Register and log in a second regular user (bob)."""
+    client.post("/api/auth/register", json={"name": "Bob", "email": "bob@example.com", "password": "secret456"})
+    token = client.post("/api/auth/login", json={"email": "bob@example.com", "password": "secret456"})
+    return {"Authorization": "Bearer " + token.json()["access_token"]}
+
+
+def test_cannot_cancel_someone_elses_booking(client, auth_headers, admin_headers):
+    bob_headers = second_user_headers(client)
+    event = create_event(client, admin_headers, seats_available=10)
+    booking = book(client, auth_headers, event["id"], tickets=2)
+
+    response = client.post(cancel_url(booking["id"]), headers=bob_headers)
+
+    # 404, not 403: do not reveal that someone else's booking exists.
+    assert response.status_code == 404
+    assert response.json()["detail"] == "Booking not found"
+    assert current_seats(client, auth_headers, event["id"]) == 8
+    [item] = client.get("/api/bookings/me", headers=auth_headers).json()
+    assert item["status"] == "confirmed"
+
+
+def test_admin_cannot_cancel_a_users_booking_either(client, auth_headers, admin_headers):
+    event = create_event(client, admin_headers, seats_available=10)
+    booking = book(client, auth_headers, event["id"])
+    response = client.post(cancel_url(booking["id"]), headers=admin_headers)
+    assert response.status_code == 404
