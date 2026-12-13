@@ -53,6 +53,8 @@ class BookingService:
         # Someone else's booking looks the same as a missing one (no leaking ids).
         if booking is None or booking.user_id != user.id:
             raise BookingNotFound()
+        if booking.status == "cancelled":
+            raise BookingAlreadyCancelled()
         booking.status = "cancelled"
         booking.event.seats_available += booking.tickets
         self.db.commit()
@@ -104,3 +106,6 @@ class BookingService:
             .order_by(Booking.booked_at.desc(), Booking.id.desc())
         )
         return list(self.db.scalars(query))
+
+class BookingAlreadyCancelled(Exception):
+    """The booking was cancelled before; seats must not be returned twice."""

@@ -5,7 +5,7 @@ from app.database import get_db
 from app.deps import get_current_user
 from app.models import User
 from app.schemas.booking import BookingOut, BookRequest, BookingDetailOut
-from app.services.booking_service import BookingService, InsufficientSeats,EventAlreadyStarted, BookingNotFound
+from app.services.booking_service import BookingService, InsufficientSeats,EventAlreadyStarted, BookingNotFound, BookingAlreadyCancelled
 from app.services.event_service import EventNotFound
 
 router = APIRouter(prefix="/api", tags=["bookings"])
@@ -37,3 +37,5 @@ def cancel_booking(booking_id: int, user: User = Depends(get_current_user), db: 
         return BookingService(db).cancel(user, booking_id)
     except BookingNotFound:
         raise HTTPException(404, "Booking not found")
+    except BookingAlreadyCancelled:
+        raise HTTPException(409, "Booking is already cancelled")
