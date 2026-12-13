@@ -3,6 +3,7 @@ from sqlalchemy.orm import Session
 from datetime import datetime, timezone
 from app.models import Booking, Event, User
 from app.services.event_service import EventNotFound
+from sqlalchemy import select, update
 
 class InsufficientSeats(Exception):
     """More tickets requested than seats left."""
@@ -20,14 +21,30 @@ class BookingService:
         self.db = db
 
     def book(self, user: User, event_id: int, tickets: int) -> Booking:
-        event = self.db.get(Event, event_id)
+        # populate_existing: always read fresh values, never a stale cached row.
+        event = self.db.scalar(
+            select(Event).where(Event.id == event_id).execution_options(populate_existing=True)
+        )
         if event is None:
             raise EventNotFound()
         if event.starts_at <= datetime.now(timezone.utc):
             raise EventAlreadyStarted()
-        if tickets > event.seats_available:
-            raise InsufficientSeats(tickets, event.seats_available)
-        event.seats_available -= tickets
+
+        # Atomic reservation: the database only decrements if enough seats are
+        # left, so concurrent requests can never push seats below zero.
+        reserved = self.db.execute(
+            update(Event)
+            .where(Event.id == event.id, Event.seats_available >= tickets)
+            .values(seats_available=Event.seats_available - tickets)
+            .execution_options(synchronize_session=False)
+        )
+        if reserved.rowcount == 0:
+            # Nothing was written, so there is nothing to roll back.
+            available = self.db.scalar(select(Event.seats_available).where(Event.id == event_id))
+            if available is None:  # deleted in the meantime
+                raise EventNotFound()
+            raise InsufficientSeats(tickets, available)
+
         booking = Booking(
             user_id=user.id,
             event_id=event.id,
