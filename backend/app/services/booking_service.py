@@ -82,3 +82,12 @@ class BookingService:
 
     def list_for_user(self, user: User) -> list[Booking]:
         return list(self.db.scalars(select(Booking).where(Booking.user_id == user.id)))
+
+    def list_for_user(self, user: User) -> list[Booking]:
+        # Newest first; id breaks ties between bookings made in the same instant.
+        query = (
+            select(Booking)
+            .where(Booking.user_id == user.id)
+            .order_by(Booking.booked_at.desc(), Booking.id.desc())
+        )
+        return list(self.db.scalars(query))
