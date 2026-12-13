@@ -46,6 +46,9 @@ class BookingService:
         self.db.refresh(booking)
         return booking
 
+    def list_for_user(self, user: User) -> list[Booking]:
+        return list(self.db.scalars(select(Booking)))
+
     def _load_bookable_event(self, event_id: int) -> Event:
         """Fetch the event (fresh from the DB) and ensure it has not started."""
         event = self.db.scalar(

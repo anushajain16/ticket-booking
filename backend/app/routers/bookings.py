@@ -4,7 +4,7 @@ from sqlalchemy.orm import Session
 from app.database import get_db
 from app.deps import get_current_user
 from app.models import User
-from app.schemas.booking import BookingOut, BookRequest
+from app.schemas.booking import BookingOut, BookRequest, BookingDetailOut
 from app.services.booking_service import BookingService, InsufficientSeats,EventAlreadyStarted
 from app.services.event_service import EventNotFound
 
@@ -26,3 +26,7 @@ def book_event(
         raise HTTPException(409, "Event has already started")
     except InsufficientSeats as exc:
         raise HTTPException(409, str(exc))
+
+@router.get("/bookings/me", response_model=list[BookingDetailOut])
+def my_bookings(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    return BookingService(db).list_for_user(user)

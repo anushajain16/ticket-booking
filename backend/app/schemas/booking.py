@@ -22,3 +22,19 @@ class BookingOut(BaseModel):
     total_price: float
     booked_at: datetime
     status: str
+
+class EventSummary(BaseModel):
+    """The slice of an event the "My Bookings" page needs."""
+    model_config = {"from_attributes": True}
+
+    id: int
+    code: str
+    name: str
+    venue: str
+    category: str
+    starts_at: datetime
+
+
+class BookingDetailOut(BookingOut):
+    """A booking together with its event, for GET /api/bookings/me."""
+    event: EventSummary
