@@ -6,6 +6,7 @@ import pytest
 from app.models import Booking, Event, User
 from tests.helpers import create_event, in_days, event_payload
 from app.services.booking_service import BookingService, InsufficientSeats
+from app.services.event_service import EventNotFound
 
 def book_url(event_id):
     return f"/api/events/{event_id}/book"
@@ -179,3 +180,14 @@ def test_booking_cannot_oversell_when_seats_are_taken_concurrently(client, auth_
     assert error.value.available == 0  # reports the real, fresh number
     assert booking_count(db_session) == 0
     assert db_session.scalar(select(Event.seats_available).where(Event.id == event["id"])) == 0
+
+
+def test_booking_an_event_deleted_mid_request_is_reported_as_not_found(client, auth_headers, db_session):
+    user = db_session.scalar(select(User).where(User.email == "alice@example.com"))
+    service = BookingService(db_session)
+    # Simulate the race: the lookup succeeds, but the row is gone before the UPDATE.
+    ghost = Event(id=9999, ticket_price=10)
+    service._load_bookable_event = lambda event_id: ghost
+
+    with pytest.raises(EventNotFound):
+        service.book(user, 9999, 1)
