@@ -1,7 +1,7 @@
 """Tests for GET /api/bookings/me."""
 from tests.helpers import create_event
 from datetime import datetime, timedelta, timezone
-from app.models import Booking
+from app.models import Booking, Event
 
 URL = "/api/bookings/me"
 
@@ -92,3 +92,33 @@ def test_ordering_follows_booking_time_not_row_id(client, auth_headers, admin_he
     ids = [b["id"] for b in client.get(URL, headers=auth_headers).json()]
 
     assert ids == [older_id_but_newer["id"], newer_id_but_older["id"]]
+
+
+def test_confirmed_booking_for_a_future_event_can_be_cancelled(client, auth_headers, admin_headers):
+    event = create_event(client, admin_headers)
+    book(client, auth_headers, event["id"])
+    [item] = client.get(URL, headers=auth_headers).json()
+    assert item["can_cancel"] is True
+
+
+def test_booking_for_an_event_that_has_started_cannot_be_cancelled(client, auth_headers, admin_headers, db_session):
+    event = create_event(client, admin_headers)
+    book(client, auth_headers, event["id"])
+    db_session.get(Event, event["id"]).starts_at = datetime.now(timezone.utc) - timedelta(hours=1)
+    db_session.commit()
+
+    [item] = client.get(URL, headers=auth_headers).json()
+
+    assert item["can_cancel"] is False
+
+
+def test_cancelled_booking_cannot_be_cancelled_again(client, auth_headers, admin_headers, db_session):
+    event = create_event(client, admin_headers)
+    booking = book(client, auth_headers, event["id"])
+    db_session.get(Booking, booking["id"]).status = "cancelled"
+    db_session.commit()
+
+    [item] = client.get(URL, headers=auth_headers).json()
+
+    assert item["status"] == "cancelled"
+    assert item["can_cancel"] is False
