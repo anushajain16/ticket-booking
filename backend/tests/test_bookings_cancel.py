@@ -95,3 +95,16 @@ def test_admin_cannot_cancel_a_users_booking_either(client, auth_headers, admin_
     booking = book(client, auth_headers, event["id"])
     response = client.post(cancel_url(booking["id"]), headers=admin_headers)
     assert response.status_code == 404
+
+
+def test_cancelling_twice_is_rejected_and_seats_are_returned_only_once(client, auth_headers, admin_headers):
+    event = create_event(client, admin_headers, seats_available=10)
+    booking = book(client, auth_headers, event["id"], tickets=3)
+    first = client.post(cancel_url(booking["id"]), headers=auth_headers)
+
+    second = client.post(cancel_url(booking["id"]), headers=auth_headers)
+
+    assert first.status_code == 200
+    assert second.status_code == 409
+    assert second.json()["detail"] == "Booking is already cancelled"
+    assert current_seats(client, auth_headers, event["id"]) == 10  # not 13
