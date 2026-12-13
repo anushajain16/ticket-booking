@@ -49,16 +49,37 @@ class BookingService:
         return booking
 
     def cancel(self, user: User, booking_id: int) -> Booking:
-        booking = self.db.get(Booking, booking_id)
-        # Someone else's booking looks the same as a missing one (no leaking ids).
-        if booking is None or booking.user_id != user.id:
-            raise BookingNotFound()
+        """Cancel `user`'s booking and return its tickets to the event.
+
+        Rules: only the owner, only while confirmed, only before the event
+        starts. The status change and the seat refund commit together.
+        """
+        booking = self._load_owned_booking(user, booking_id)
         if booking.status == "cancelled":
             raise BookingAlreadyCancelled()
         if booking.event.starts_at <= datetime.now(timezone.utc):
             raise EventAlreadyStarted()
-                # Atomic claim: only one request can flip confirmed -> cancelled, so
-        # seats can never be returned twice, even for concurrent requests.
+
+        self._claim_cancellation(booking)
+        self._release_seats(booking.event_id, booking.tickets)
+        self.db.commit()
+        self.db.refresh(booking)
+        return booking
+
+    def _load_owned_booking(self, user: User, booking_id: int) -> Booking:
+        booking = self.db.get(Booking, booking_id)
+        # Someone else's booking is reported as "not found" (no information leak).
+        if booking is None or booking.user_id != user.id:
+            raise BookingNotFound()
+        return booking
+
+    def _claim_cancellation(self, booking: Booking) -> None:
+        """Atomically flip confirmed -> cancelled; only one request can win.
+
+        The checks in `cancel` give friendly errors; this conditional UPDATE
+        is the authority, so seats can never be returned twice, even for
+        concurrent requests.
+        """
         claimed = self.db.execute(
             update(Booking)
             .where(Booking.id == booking.id, Booking.status == "confirmed")
@@ -68,15 +89,14 @@ class BookingService:
         if claimed.rowcount == 0:
             raise BookingAlreadyCancelled()
 
+    def _release_seats(self, event_id: int, tickets: int) -> None:
+        """Atomically give `tickets` seats back (seats = seats + n)."""
         self.db.execute(
             update(Event)
-            .where(Event.id == booking.event_id)
-            .values(seats_available=Event.seats_available + booking.tickets)
+            .where(Event.id == event_id)
+            .values(seats_available=Event.seats_available + tickets)
             .execution_options(synchronize_session=False)
         )
-        self.db.commit()  # status change and seat refund are saved together
-        self.db.refresh(booking)
-        return booking
 
     def _load_bookable_event(self, event_id: int) -> Event:
         """Fetch the event (fresh from the DB) and ensure it has not started."""
