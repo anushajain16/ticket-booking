@@ -39,6 +39,14 @@ class AuthService:
         self.db.refresh(user)
         return user
 
+    def create_admin(self, name, email, password) -> User:
+        user = User(name=name, email=email.lower(), hashed_password=hash_password(password), role="admin")
+        self.db.add(user)
+        try: self.db.commit()
+        except IntegrityError:
+            self.db.rollback(); raise EmailAlreadyRegistered()
+        self.db.refresh(user); return user
+
     def login(self, email: str, password: str) -> str:
         """Return a JWT access token for valid credentials."""
         user = self._find_by_email(email)
