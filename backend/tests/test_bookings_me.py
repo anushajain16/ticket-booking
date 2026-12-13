@@ -1,5 +1,7 @@
 """Tests for GET /api/bookings/me."""
 from tests.helpers import create_event
+from datetime import datetime, timedelta, timezone
+from app.models import Booking
 
 URL = "/api/bookings/me"
 
@@ -65,3 +67,28 @@ def test_a_user_with_no_bookings_sees_nothing_even_if_others_have_some(client, a
     event = create_event(client, admin_headers)
     book(client, bob_headers, event["id"])
     assert client.get(URL, headers=auth_headers).json() == []
+
+
+def test_bookings_are_listed_newest_first(client, auth_headers, admin_headers):
+    event = create_event(client, admin_headers, seats_available=100)
+    first = book(client, auth_headers, event["id"])
+    second = book(client, auth_headers, event["id"])
+    third = book(client, auth_headers, event["id"])
+
+    ids = [b["id"] for b in client.get(URL, headers=auth_headers).json()]
+
+    assert ids == [third["id"], second["id"], first["id"]]
+
+
+def test_ordering_follows_booking_time_not_row_id(client, auth_headers, admin_headers, db_session):
+    event = create_event(client, admin_headers, seats_available=100)
+    older_id_but_newer = book(client, auth_headers, event["id"])
+    newer_id_but_older = book(client, auth_headers, event["id"])
+    # Make the row with the higher id the OLDER booking.
+    row = db_session.get(Booking, newer_id_but_older["id"])
+    row.booked_at = datetime.now(timezone.utc) - timedelta(days=1)
+    db_session.commit()
+
+    ids = [b["id"] for b in client.get(URL, headers=auth_headers).json()]
+
+    assert ids == [older_id_but_newer["id"], newer_id_but_older["id"]]
