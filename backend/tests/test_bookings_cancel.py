@@ -1,0 +1,68 @@
+"""Tests for POST /api/bookings/{id}/cancel."""
+from tests.helpers import create_event
+
+
+def cancel_url(booking_id):
+    return f"/api/bookings/{booking_id}/cancel"
+
+
+def book(client, headers, event_id, tickets=1):
+    response = client.post(f"/api/events/{event_id}/book", json={"tickets": tickets}, headers=headers)
+    assert response.status_code == 201, response.text
+    return response.json()
+
+
+def current_seats(client, headers, event_id):
+    """Seats left on an event, read back through the public list endpoint."""
+    events = client.get("/api/events", headers=headers).json()
+    return next(e["seats_available"] for e in events if e["id"] == event_id)
+
+
+def test_owner_can_cancel_a_booking(client, auth_headers, admin_headers):
+    event = create_event(client, admin_headers, seats_available=10)
+    booking = book(client, auth_headers, event["id"], tickets=3)
+
+    response = client.post(cancel_url(booking["id"]), headers=auth_headers)
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["id"] == booking["id"]
+    assert body["status"] == "cancelled"
+    assert body["can_cancel"] is False
+
+
+def test_cancelling_returns_the_tickets_to_the_event(client, auth_headers, admin_headers):
+    event = create_event(client, admin_headers, seats_available=10)
+    booking = book(client, auth_headers, event["id"], tickets=3)
+    assert current_seats(client, auth_headers, event["id"]) == 7
+
+    client.post(cancel_url(booking["id"]), headers=auth_headers)
+
+    assert current_seats(client, auth_headers, event["id"]) == 10
+
+
+def test_cancelled_booking_shows_as_cancelled_in_my_bookings(client, auth_headers, admin_headers):
+    event = create_event(client, admin_headers)
+    booking = book(client, auth_headers, event["id"])
+
+    client.post(cancel_url(booking["id"]), headers=auth_headers)
+
+    [item] = client.get("/api/bookings/me", headers=auth_headers).json()
+    assert item["status"] == "cancelled"
+    assert item["can_cancel"] is False
+
+
+def test_cancelling_an_unknown_booking_returns_404(client, auth_headers):
+    response = client.post(cancel_url(9999), headers=auth_headers)
+    assert response.status_code == 404
+    assert response.json()["detail"] == "Booking not found"
+
+
+def test_anonymous_cannot_cancel(client, auth_headers, admin_headers):
+    event = create_event(client, admin_headers, seats_available=10)
+    booking = book(client, auth_headers, event["id"], tickets=2)
+
+    response = client.post(cancel_url(booking["id"]))
+
+    assert response.status_code == 401
+    assert current_seats(client, auth_headers, event["id"]) == 8
