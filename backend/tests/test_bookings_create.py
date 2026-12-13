@@ -4,7 +4,7 @@ from datetime import datetime, timedelta, timezone
 from sqlalchemy import func, select
 import pytest
 from app.models import Booking
-from tests.helpers import create_event
+from tests.helpers import create_event, in_days
 
 
 def book_url(event_id):
