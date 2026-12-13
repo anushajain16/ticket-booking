@@ -2,6 +2,7 @@
 from tests.helpers import create_event
 from datetime import datetime, timedelta, timezone
 from app.models import Booking, Event
+from sqlalchemy import event as sa_event
 
 URL = "/api/bookings/me"
 
@@ -122,3 +123,28 @@ def test_cancelled_booking_cannot_be_cancelled_again(client, auth_headers, admin
 
     assert item["status"] == "cancelled"
     assert item["can_cancel"] is False
+
+
+def test_listing_bookings_loads_events_in_a_constant_number_of_queries(
+    client, auth_headers, admin_headers, db_session
+):
+    for i in range(5):
+        event = create_event(client, admin_headers, code=f"N-{i}")
+        book(client, auth_headers, event["id"])
+    db_session.expire_all()
+
+    event_selects = []
+    engine = db_session.get_bind()
+
+    def record(conn, cursor, statement, *args):
+        if statement.lstrip().upper().startswith("SELECT") and "FROM events" in statement:
+            event_selects.append(statement)
+
+    sa_event.listen(engine, "before_cursor_execute", record)
+    try:
+        response = client.get(URL, headers=auth_headers)
+    finally:
+        sa_event.remove(engine, "before_cursor_execute", record)
+
+    assert len(response.json()) == 5
+    assert len(event_selects) <= 1  # one query for all events, not one per booking
