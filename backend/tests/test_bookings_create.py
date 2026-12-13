@@ -1,11 +1,11 @@
 """Tests for POST /api/events/{id}/book."""
 from datetime import datetime, timedelta, timezone
 
-from sqlalchemy import func, select
+from sqlalchemy import func, select , text
 import pytest
-from app.models import Booking
+from app.models import Booking, Event, User
 from tests.helpers import create_event, in_days, event_payload
-
+from app.services.booking_service import BookingService, InsufficientSeats
 
 def book_url(event_id):
     return f"/api/events/{event_id}/book"
@@ -161,3 +161,21 @@ def test_total_price_is_frozen_at_booking_time(client, auth_headers, admin_heade
     assert first["total_price"] == 100.0   # old price x 2
     assert second["total_price"] == 160.0  # new price x 2
     assert float(db_session.get(Booking, first["id"]).total_price) == 100.0  # still stored as booked
+
+
+def test_booking_cannot_oversell_when_seats_are_taken_concurrently(client, auth_headers, admin_headers, db_session):
+    event = create_event(client, admin_headers, seats_available=5)
+    user = db_session.scalar(select(User).where(User.email == "alice@example.com"))
+    service = BookingService(db_session)
+
+    db_session.get(Event, event["id"])  # this "request" has read seats = 5 ...
+    db_session.execute(                 # ... then another request takes every seat
+        text("UPDATE events SET seats_available = 0 WHERE id = :id"), {"id": event["id"]}
+    )
+
+    with pytest.raises(InsufficientSeats) as error:
+        service.book(user, event["id"], 1)
+
+    assert error.value.available == 0  # reports the real, fresh number
+    assert booking_count(db_session) == 0
+    assert db_session.scalar(select(Event.seats_available).where(Event.id == event["id"])) == 0
